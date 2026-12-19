@@ -34,8 +34,11 @@ location, category and payment method.
 
 ## Running
 
-Needs Rust 1.96 or newer (egui 0.38 requires it). With rustup, the pinned toolchain in
-`rust-toolchain.toml` is installed automatically on the first build; otherwise run `rustup update`.
+Needs Rust 1.96 or newer (egui 0.38 requires it). The toolchain is pinned in
+`rust-toolchain.toml`, which only [rustup](https://rustup.rs) reads: with rustup the right
+version is installed automatically on the first build. Rust from Homebrew or a Linux package
+ignores the pin and may be too old; in that case install rustup
+(`brew uninstall rust && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`).
 
 ```sh
 cargo run --release
