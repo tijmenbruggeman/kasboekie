@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod categories;
+pub mod cells;
 pub mod import;
 pub mod overview;
 pub mod transactions;
@@ -224,6 +225,8 @@ pub fn section_heading(ui: &mut Ui, text: &str) {
 pub fn setup_style(ctx: &egui::Context) {
     ctx.global_style_mut(|style| {
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+        // Labels must not swallow clicks: a click on a table cell starts editing it.
+        style.interaction.selectable_labels = false;
         style.spacing.button_padding = egui::vec2(8.0, 4.0);
         for (text_style, size) in [
             (egui::TextStyle::Body, 14.0),

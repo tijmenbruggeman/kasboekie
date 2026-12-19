@@ -63,6 +63,7 @@ pub enum Action {
     DeleteAccount(Id),
     /// Fill in categories for uncategorized transactions from rules and history.
     AutoCategorize,
+    Undo,
     ShowTransactions {
         period: Period,
         category: CategoryFilter,
@@ -70,6 +71,16 @@ pub enum Action {
     },
     Notify(String),
     Error(String),
+}
+
+/// How to reverse one change, for Cmd+Z.
+enum Undo {
+    /// Put these transactions back as they were.
+    Restore(Vec<Transaction>),
+    /// Bring back a deleted transaction.
+    Reinsert(Transaction),
+    /// Remove a transaction that was added.
+    Remove(Id),
 }
 
 struct Toast {
@@ -94,6 +105,8 @@ pub struct App {
     pub accounts_ui: accounts::State,
     actions: Vec<Action>,
     toast: Option<Toast>,
+    undo: Vec<(String, Undo)>,
+    show_help: bool,
 }
 
 impl App {
@@ -115,6 +128,8 @@ impl App {
             accounts_ui: accounts::State::default(),
             actions: Vec::new(),
             toast: None,
+            undo: Vec::new(),
+            show_help: false,
         };
         app.reload();
         // Open on the most recent month that has data.
@@ -174,6 +189,198 @@ impl App {
         self.tab = Tab::Import;
     }
 
+    fn snapshot(&self, ids: &[Id]) -> Vec<Transaction> {
+        self.txs
+            .iter()
+            .filter(|t| ids.contains(&t.id))
+            .cloned()
+            .collect()
+    }
+
+    fn remember(&mut self, what: impl Into<String>, undo: Undo) {
+        self.undo.push((what.into(), undo));
+        if self.undo.len() > 100 {
+            self.undo.remove(0);
+        }
+    }
+
+    /// Shortcuts that work everywhere.
+    fn global_shortcuts(&mut self, ctx: &egui::Context) {
+        use egui::{Key, KeyboardShortcut, Modifiers};
+        let cmd = |k: Key| KeyboardShortcut::new(Modifiers::COMMAND, k);
+        let modal = self.transactions.modal_open() || self.show_help;
+        let typing = ctx.text_edit_focused();
+        let pressed = |s: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&s));
+
+        if !modal && (pressed(cmd(Key::Enter)) || pressed(cmd(Key::N))) {
+            self.tab = Tab::Transactions;
+            transactions::open_new(self);
+        }
+        if !modal && pressed(cmd(Key::F)) {
+            self.tab = Tab::Transactions;
+            self.transactions.focus_search = true;
+        }
+        if !modal && !typing && pressed(cmd(Key::Z)) {
+            self.push(Action::Undo);
+        }
+        if !modal && pressed(cmd(Key::I)) {
+            self.tab = Tab::Import;
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter(
+                    "Bank CSV or kasboek workbook",
+                    &["csv", "txt", "xlsx", "xlsm", "xls", "ods"],
+                )
+                .pick_file()
+            {
+                self.open_file(&path);
+            }
+        }
+        for (key, tab) in [
+            (Key::Num1, Tab::Overview),
+            (Key::Num2, Tab::Transactions),
+            (Key::Num3, Tab::Import),
+            (Key::Num4, Tab::Categories),
+            (Key::Num5, Tab::Accounts),
+        ] {
+            if !modal && pressed(cmd(key)) {
+                self.tab = tab;
+            }
+        }
+        if modal || typing {
+            return;
+        }
+        let alt = |k: Key| KeyboardShortcut::new(Modifiers::ALT, k);
+        let plain = |k: Key| KeyboardShortcut::new(Modifiers::NONE, k);
+        let step = if pressed(alt(Key::ArrowLeft)) || pressed(plain(Key::OpenBracket)) {
+            -1
+        } else if pressed(alt(Key::ArrowRight)) || pressed(plain(Key::CloseBracket)) {
+            1
+        } else {
+            0
+        };
+        if step != 0 {
+            let period = match self.tab {
+                Tab::Overview => Some(&mut self.overview.period),
+                Tab::Transactions => Some(&mut self.transactions.period),
+                _ => None,
+            };
+            if let Some(p) = period {
+                *p = if step < 0 { p.prev() } else { p.next() };
+            }
+        }
+        if pressed(plain(Key::Questionmark))
+            || pressed(KeyboardShortcut::new(Modifiers::SHIFT, Key::Slash))
+            || pressed(plain(Key::F1))
+        {
+            self.show_help = true;
+        }
+    }
+
+    fn help_window(&mut self, ctx: &egui::Context) {
+        if !self.show_help {
+            return;
+        }
+        let f = |k: egui::Key| {
+            ctx.format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, k))
+        };
+        let save_new = ctx.format_shortcut(&egui::KeyboardShortcut::new(
+            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+            egui::Key::Enter,
+        ));
+        let sections: Vec<(&str, Vec<(String, &str)>)> = vec![
+            (
+                "Everywhere",
+                vec![
+                    (
+                        format!("{} or {}", f(egui::Key::Enter), f(egui::Key::N)),
+                        "Add a transaction",
+                    ),
+                    (f(egui::Key::F), "Search transactions"),
+                    (f(egui::Key::Z), "Undo the last change"),
+                    (f(egui::Key::I), "Import a file"),
+                    (
+                        format!("{} … {}", f(egui::Key::Num1), f(egui::Key::Num5)),
+                        "Switch screens",
+                    ),
+                    (
+                        "Alt+← / Alt+→  or  [ / ]".into(),
+                        "Previous / next month or year",
+                    ),
+                    ("?".into(), "This list"),
+                ],
+            ),
+            (
+                "Transaction list",
+                vec![
+                    ("Click a cell".into(), "Edit it in place"),
+                    ("↑ ↓  or  J K".into(), "Select a row"),
+                    ("Enter or C".into(), "Edit the category of the selected row"),
+                    ("F2 / N".into(), "Edit its name / note"),
+                    ("E".into(), "Open it in the dialog"),
+                    (
+                        f(egui::Key::D),
+                        "Duplicate it as a new transaction for today",
+                    ),
+                    ("Delete".into(), "Delete it"),
+                    ("U".into(), "Show only uncategorized / show all"),
+                ],
+            ),
+            (
+                "While editing a cell",
+                vec![
+                    (
+                        "Tab / Shift+Tab".into(),
+                        "Save, go to the next / previous cell",
+                    ),
+                    ("Enter / Shift+Enter".into(), "Save, go down / up"),
+                    ("↑ ↓".into(), "Pick from the category or account list"),
+                    ("Esc".into(), "Cancel"),
+                    (
+                        "Typing 12,50".into(),
+                        "Keeps the sign; +12,50 makes it income",
+                    ),
+                    ("Typing 5 or 5-11".into(), "Date in this month / this year"),
+                ],
+            ),
+            (
+                "Transaction dialog",
+                vec![
+                    (f(egui::Key::Enter), "Save"),
+                    (
+                        save_new,
+                        "Save and start the next one (same date and account)",
+                    ),
+                    ("Esc".into(), "Close"),
+                ],
+            ),
+        ];
+        let modal = egui::Modal::new(egui::Id::unique("help")).show(ctx, |ui| {
+            ui.set_width(520.0);
+            ui.heading("Keyboard shortcuts");
+            for (title, keys) in sections {
+                ui.add_space(8.0);
+                ui.label(RichText::new(title).strong());
+                egui::Grid::new(title)
+                    .num_columns(2)
+                    .spacing([24.0, 4.0])
+                    .show(ui, |ui| {
+                        for (k, what) in keys {
+                            ui.label(RichText::new(k).monospace());
+                            ui.label(what);
+                            ui.end_row();
+                        }
+                    });
+            }
+            ui.add_space(8.0);
+            if ui.button("Close").clicked() {
+                self.show_help = false;
+            }
+        });
+        if modal.should_close() {
+            self.show_help = false;
+        }
+    }
+
     pub fn push(&mut self, action: Action) {
         self.actions.push(action);
     }
@@ -198,7 +405,19 @@ impl App {
         let result: Result<Option<String>> = (|| {
             Ok(match action {
                 Action::SetCategory { ids, category } => {
+                    let before = self.snapshot(&ids);
                     self.db.set_categories(&ids, category)?;
+                    self.remember(
+                        format!(
+                            "category of {}",
+                            if ids.len() == 1 {
+                                "1 transaction".to_owned()
+                            } else {
+                                format!("{} transactions", ids.len())
+                            }
+                        ),
+                        Undo::Restore(before),
+                    );
                     (ids.len() > 1).then(|| {
                         format!(
                             "Categorized {} transactions as {}",
@@ -208,14 +427,21 @@ impl App {
                     })
                 }
                 Action::AddTransaction(tx) => {
-                    self.db.insert_transaction(&tx)?;
+                    if let Some(id) = self.db.insert_transaction(&tx)? {
+                        self.remember("new transaction", Undo::Remove(id));
+                    }
                     Some("Transaction added".into())
                 }
                 Action::UpdateTransaction(tx) => {
+                    let before = self.snapshot(&[tx.id]);
                     self.db.update_transaction(&tx)?;
+                    self.remember("edit", Undo::Restore(before));
                     None
                 }
                 Action::DeleteTransaction(id) => {
+                    if let Some(old) = self.txs.iter().find(|t| t.id == id).cloned() {
+                        self.remember("delete", Undo::Reinsert(old));
+                    }
                     self.db.delete_transaction(id)?;
                     Some("Transaction deleted".into())
                 }
@@ -290,9 +516,14 @@ impl App {
                         }
                     }
                     let mut n = 0;
+                    let all: Vec<Id> = by_cat.values().flatten().copied().collect();
+                    let before = self.snapshot(&all);
                     for (cat, ids) in by_cat {
                         n += ids.len();
                         self.db.set_categories(&ids, Some(cat))?;
+                    }
+                    if n > 0 {
+                        self.remember("automatic categories", Undo::Restore(before));
                     }
                     Some(if n == 0 {
                         "No uncategorized transactions matched a rule or an earlier counterparty"
@@ -310,6 +541,33 @@ impl App {
                     self.tab = Tab::Transactions;
                     return Ok(None);
                 }
+                Action::Undo => match self.undo.pop() {
+                    None => Some("Nothing to undo".into()),
+                    Some((what, undo)) => {
+                        match undo {
+                            Undo::Restore(txs) => {
+                                for tx in &txs {
+                                    self.db.update_transaction(tx)?;
+                                }
+                            }
+                            Undo::Reinsert(tx) => {
+                                self.db.insert_transaction(&NewTransaction {
+                                    date: tx.date,
+                                    amount: tx.amount,
+                                    counterparty: tx.counterparty,
+                                    description: tx.description,
+                                    category_id: tx.category_id,
+                                    account_id: tx.account_id,
+                                    note: tx.note,
+                                    counter_iban: tx.counter_iban,
+                                    import_key: tx.import_key,
+                                })?;
+                            }
+                            Undo::Remove(id) => self.db.delete_transaction(id)?,
+                        }
+                        Some(format!("Undone: {what}"))
+                    }
+                },
                 Action::Notify(msg) => Some(msg),
                 Action::Error(msg) => {
                     self.error(msg);
@@ -373,6 +631,23 @@ impl App {
 
     fn status_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
+            if ui.small_button("⌨ Shortcuts (?)").clicked() {
+                self.show_help = true;
+            }
+            if let Some((what, _)) = self.undo.last() {
+                let key = ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(
+                    egui::Modifiers::COMMAND,
+                    egui::Key::Z,
+                ));
+                if ui
+                    .small_button(format!("⟲ Undo {what}"))
+                    .on_hover_text(key)
+                    .clicked()
+                {
+                    self.push(Action::Undo);
+                }
+            }
+            ui.separator();
             ui.label(
                 RichText::new(format!("{} transactions", self.txs.len()))
                     .small()
@@ -436,6 +711,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.handle_dropped_files(&ctx);
+        self.global_shortcuts(&ctx);
 
         egui::Panel::top("tabs").show(ui, |ui| {
             ui.add_space(4.0);
@@ -454,6 +730,7 @@ impl eframe::App for App {
         for action in std::mem::take(&mut self.actions) {
             self.apply(action);
         }
+        self.help_window(&ctx);
         self.show_toast(&ctx);
     }
 }

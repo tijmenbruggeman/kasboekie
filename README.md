@@ -14,6 +14,11 @@ location, category and payment method.
 - **Transactions**: search and filter by period, category and account; change a
   category straight from the list (optionally for every uncategorized line from the same
   shop); add, edit and delete entries; export what you see to CSV.
+- **Keyboard first**: click any cell to edit it in place, then Tab / Shift+Tab and
+  Enter / Shift+Enter move like a spreadsheet; category and account cells filter as you
+  type. ⌘↩ adds a transaction, ⌘⇧↩ saves it and starts the next one, ⌘Z undoes, ⌘F
+  searches, `[` `]` step through months, and Enter on a row opens its category with the
+  suggestion ready. Press `?` in the app for the full list.
 - **Import**
   - *Rabobank CSV export*: lines you imported before are skipped, so overlapping
     exports are safe. A bank line you already typed in by hand (same amount, date within
