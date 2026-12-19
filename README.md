@@ -34,6 +34,9 @@ location, category and payment method.
 
 ## Running
 
+Needs Rust 1.96 or newer (egui 0.38 requires it). With rustup, the pinned toolchain in
+`rust-toolchain.toml` is installed automatically on the first build; otherwise run `rustup update`.
+
 ```sh
 cargo run --release
 # or open a file straight into the import preview:

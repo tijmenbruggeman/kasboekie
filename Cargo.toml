@@ -2,6 +2,7 @@
 name = "kasboekie"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.96"
 description = "Desktop household cash book (kasboek) with bank import, categories and overview"
 
 [dependencies]
