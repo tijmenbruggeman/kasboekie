@@ -1,0 +1,6 @@
+/target
+*.sqlite
+*.sqlite-*
+# Personal finance exports never belong in the repository.
+*.csv
+*.xlsx

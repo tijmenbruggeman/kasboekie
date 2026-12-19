@@ -1,0 +1,23 @@
+[package]
+name = "kasboekie"
+version = "0.1.0"
+edition = "2024"
+description = "Desktop household cash book (kasboek) with bank import, categories and overview"
+
+[dependencies]
+anyhow = "1.0.105"
+calamine = { version = "0.40.0", features = ["dates"] }
+chrono = "0.4.46"
+csv = "1.4.0"
+directories = "6.0.0"
+eframe = "0.38"
+egui = "0.38"
+egui_extras = { version = "0.38", features = ["datepicker"] }
+egui_plot = "0.39.0"
+encoding_rs = "0.8.44"
+jiff = "1"
+rfd = "0.18.0"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
