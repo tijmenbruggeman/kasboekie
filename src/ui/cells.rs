@@ -55,6 +55,9 @@ pub struct CellEdit {
     pub text: String,
     /// The value when editing started, to skip saving when nothing changed.
     pub original: String,
+    /// The text as the cell opened (may be a suggestion). While the text is
+    /// still this, the choice list shows every option.
+    untouched: String,
     /// The arrow keys moved the highlight in the choice list.
     moved: bool,
     highlight: usize,
@@ -69,11 +72,18 @@ impl CellEdit {
             col,
             original: text.clone(),
             moved: false,
+            untouched: text.clone(),
             text,
             highlight: 0,
             frames: 0,
             popup: None,
         }
+    }
+
+    /// Open with `text` filled in (e.g. a suggestion) while the stored value stays as it was.
+    pub fn prefill(&mut self, text: String) {
+        self.untouched = text.clone();
+        self.text = text;
     }
 }
 
@@ -104,14 +114,14 @@ pub fn show(ui: &mut Ui, edit: &mut CellEdit, choices: Option<&[String]>) -> Out
     let focused = ui.memory(|m| m.has_focus(id));
     let filtered: Vec<String> = choices
         .map(|c| {
-            filter_choices(c, &edit.text, &edit.original)
+            filter_choices(c, &edit.text, &edit.untouched)
                 .into_iter()
                 .cloned()
                 .collect()
         })
         .unwrap_or_default();
     if !edit.moved
-        && edit.text == edit.original
+        && edit.text == edit.untouched
         && let Some(p) = filtered.iter().position(|c| *c == edit.text)
     {
         edit.highlight = p;
@@ -127,7 +137,7 @@ pub fn show(ui: &mut Ui, edit: &mut CellEdit, choices: Option<&[String]>) -> Out
         let pick = |edit: &CellEdit| -> String {
             if choices.is_some()
                 && !filtered.is_empty()
-                && (edit.moved || edit.text != edit.original)
+                && (edit.moved || edit.text != edit.untouched)
             {
                 if !edit.moved
                     && filtered
@@ -193,11 +203,15 @@ pub fn show(ui: &mut Ui, edit: &mut CellEdit, choices: Option<&[String]>) -> Out
             state.store(ui.ctx(), id);
         }
     }
+    if edit.frames == 0 {
+        // Draw again right away so focus and the list settle without waiting for the mouse.
+        ui.ctx().request_repaint();
+    }
     edit.frames += 1;
 
     // Choice list under the cell.
     let mut clicked_choice = None;
-    if choices.is_some() && !filtered.is_empty() && edit.frames > 1 {
+    if choices.is_some() && !filtered.is_empty() {
         let area = egui::Area::new(id.with("choices"))
             .order(egui::Order::Foreground)
             .fixed_pos(response.rect.left_bottom() + egui::vec2(0.0, 2.0))

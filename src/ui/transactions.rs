@@ -321,7 +321,7 @@ fn start_cell(app: &mut App, id: Id, col: Col) {
         && tx.category_id.is_none()
         && let Some((cat, _)) = app.categorizer.suggest(&tx.counterparty, &tx.description)
     {
-        edit.text = app.category_name(Some(cat));
+        edit.prefill(app.category_name(Some(cat)));
     }
     app.transactions.selected = Some(id);
     app.transactions.scroll_to = Some(id);
@@ -681,27 +681,32 @@ fn display_cell(app: &App, ui: &mut Ui, tx: &Transaction, col: Col) {
                     format!("{}\n{}", tx.counterparty, tx.counter_iban)
                 });
         }
-        Col::Category => match tx.category_id {
-            Some(_) => {
-                let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-                ui.painter()
-                    .circle_filled(rect.center(), 4.0, category_color(tx.category_id));
-                ui.label(app.category_name(tx.category_id));
+        Col::Category => {
+            match tx.category_id {
+                Some(_) => {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                    ui.painter()
+                        .circle_filled(rect.center(), 4.0, category_color(tx.category_id));
+                    ui.label(app.category_name(tx.category_id));
+                }
+                None => {
+                    let hint = app
+                        .categorizer
+                        .suggest(&tx.counterparty, &tx.description)
+                        .map(|(c, _)| app.category_name(Some(c)));
+                    match hint {
+                        Some(h) => ui
+                            .label(RichText::new(format!("{h}?")).italics().color(WARN))
+                            .on_hover_text("Suggested. Click or press Enter to accept."),
+                        None => ui.label(RichText::new("Uncategorized").italics().color(WARN)),
+                    };
+                }
             }
-            None => {
-                let hint = app
-                    .categorizer
-                    .suggest(&tx.counterparty, &tx.description)
-                    .map(|(c, _)| app.category_name(Some(c)));
-                match hint {
-                    Some(h) => ui
-                        .label(RichText::new(format!("{h}?")).italics().color(WARN))
-                        .on_hover_text("Suggested. Click or press Enter to accept."),
-                    None => ui.label(RichText::new("Uncategorized").italics().color(WARN)),
-                };
-            }
-        },
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new("⏷").weak());
+            });
+        }
         Col::Account => {
             ui.label(RichText::new(app.account_name(tx.account_id)).weak());
         }
