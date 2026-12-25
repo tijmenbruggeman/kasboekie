@@ -68,9 +68,14 @@ Vulkan or OpenGL drivers).
 ## Development
 
 ```sh
+./dev.sh                                  # run the app, restart it on every code change
+KASBOEK_DB=/tmp/dev.sqlite ./dev.sh       # the same, without touching your own data
 cargo test
 cargo clippy --all-targets
 ```
+
+`dev.sh` needs [watchexec](https://github.com/watchexec/watchexec): `brew install watchexec` or
+`cargo install --locked watchexec-cli`.
 
 The core (`money`, `model`, `db`, `import`, `categorize`, `stats`) has no UI code and is
 unit-tested; the screens live in `src/ui/`.
