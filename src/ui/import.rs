@@ -10,7 +10,7 @@ use crate::db::Link;
 use crate::import::kasboek_xlsx::{self, History};
 use crate::import::rabobank::{self, BankLine};
 use crate::model::{Id, NewTransaction};
-use crate::ui::{INCOME, NEUTRAL, WARN, amount_text, category_picker, section_heading};
+use crate::ui::{INCOME, NEUTRAL, WARN, amount_text, category_picker_or_new, section_heading};
 
 #[derive(Default)]
 pub struct State {
@@ -393,7 +393,7 @@ fn bank_preview(app: &mut App, ui: &mut Ui) {
                             .on_hover_text("Kept from your own entry");
                         return;
                     }
-                    if let Some(c) = category_picker(ui, ("imp_cat", i), l.category, &app.cats, 160.0) {
+                    if let Some(c) = category_picker_or_new(app, ui, ("imp_cat", i), l.category, 160.0) {
                         l.category = c;
                         l.source = None;
                     }

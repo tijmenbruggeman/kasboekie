@@ -16,7 +16,8 @@ location, category and payment method.
   shop); add, edit and delete entries; export what you see to CSV.
 - **Keyboard first**: click any cell to edit it in place, then Tab / Shift+Tab and
   Enter / Shift+Enter move like a spreadsheet; category and account cells filter as you
-  type. ⌘↩ adds a transaction, ⌘⇧↩ saves it and starts the next one, ⌘Z undoes, ⌘F
+  type. A category that doesn't exist yet can be created on the spot, from the list, the
+  add/edit dialog or the import preview. ⌘↩ adds a transaction, ⌘⇧↩ saves it and starts the next one, ⌘Z undoes, ⌘F
   searches, `[` `]` step through months, and Enter on a row opens its category with the
   suggestion ready. Press `?` in the app for the full list.
 - **Import**

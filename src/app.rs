@@ -333,7 +333,10 @@ impl App {
                         "Save, go to the next / previous cell",
                     ),
                     ("Enter / Shift+Enter".into(), "Save, go down / up"),
-                    ("↑ ↓".into(), "Pick from the category or account list"),
+                    (
+                        "↑ ↓".into(),
+                        "Pick from the category or account list, or create a new one",
+                    ),
                     ("Esc".into(), "Cancel"),
                     (
                         "Typing 12,50".into(),
@@ -378,6 +381,25 @@ impl App {
         });
         if modal.should_close() {
             self.show_help = false;
+        }
+    }
+
+    /// Create a category while entering something, so its id can be used right
+    /// away. Problems are shown to the user.
+    pub fn create_category(&mut self, name: &str) -> Option<Id> {
+        match self.db.ensure_category(name) {
+            Ok(id) => {
+                // Applying the action also reloads the category list.
+                self.push(Action::Notify(format!(
+                    "New category \"{}\" created",
+                    name.trim()
+                )));
+                Some(id)
+            }
+            Err(e) => {
+                self.push(Action::Error(format!("{e:#}")));
+                None
+            }
         }
     }
 

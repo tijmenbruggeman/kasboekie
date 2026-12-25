@@ -6,7 +6,8 @@ use crate::app::{Action, App, CategoryFilter};
 use crate::model::{Category, Id, Period};
 use crate::money;
 use crate::ui::{
-    EXPENSE, NEUTRAL, category_color, category_name, category_picker, section_heading,
+    EXPENSE, NEUTRAL, category_color, category_name, category_picker, category_picker_or_new,
+    section_heading,
 };
 
 #[derive(Default)]
@@ -151,11 +152,11 @@ fn rules(app: &mut App, ui: &mut Ui) {
                 .desired_width(180.0),
         );
         ui.label("→");
-        if let Some(c) = category_picker(
+        if let Some(c) = category_picker_or_new(
+            app,
             ui,
             "new_rule_cat",
             app.categories.new_rule_category,
-            &app.cats,
             160.0,
         ) {
             app.categories.new_rule_category = c;
@@ -222,11 +223,11 @@ fn rules(app: &mut App, ui: &mut Ui) {
                                 ..rule.clone()
                             }));
                         }
-                        if let Some(Some(c)) = category_picker(
+                        if let Some(Some(c)) = category_picker_or_new(
+                            app,
                             ui,
                             ("rule_cat", rule.id),
                             Some(rule.category_id),
-                            &app.cats,
                             160.0,
                         ) {
                             app.push(Action::UpdateRule(crate::model::Rule {
