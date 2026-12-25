@@ -108,6 +108,20 @@ pub fn filter_choices<'a>(choices: &'a [String], text: &str, original: &str) -> 
     starts
 }
 
+/// The name to offer as a new choice: what was typed, unless it is empty or
+/// already exists (ignoring case).
+pub fn new_choice<'a>(existing: impl IntoIterator<Item = &'a str>, text: &str) -> Option<String> {
+    let name = text.trim();
+    let lower = name.to_lowercase();
+    let exists = existing.into_iter().any(|e| e.to_lowercase() == lower);
+    (!name.is_empty() && !exists).then(|| name.to_owned())
+}
+
+/// Label of the "create this" row under a list of choices.
+pub fn new_choice_label(name: &str) -> RichText {
+    RichText::new(format!("➕ Create \"{name}\"")).strong()
+}
+
 /// Draw the editor in the current cell.
 pub fn show(ui: &mut Ui, edit: &mut CellEdit, choices: Option<&[String]>) -> Outcome {
     let id = ui.make_persistent_id(("cell_edit", edit.tx, edit.col));
@@ -126,9 +140,12 @@ pub fn show(ui: &mut Ui, edit: &mut CellEdit, choices: Option<&[String]>) -> Out
     {
         edit.highlight = p;
     }
-    if !filtered.is_empty() {
-        edit.highlight = edit.highlight.min(filtered.len() - 1);
-    }
+    // Offered as the last row, after the choices that match.
+    let new = choices
+        .filter(|_| edit.text != edit.untouched)
+        .and_then(|c| new_choice(c.iter().map(String::as_str), &edit.text));
+    let options = filtered.len() + usize::from(new.is_some());
+    edit.highlight = edit.highlight.min(options.saturating_sub(1));
 
     // Keys are taken before the text field sees them.
     let mut outcome = Outcome::Editing;
@@ -146,7 +163,10 @@ pub fn show(ui: &mut Ui, edit: &mut CellEdit, choices: Option<&[String]>) -> Out
                 {
                     return edit.text.trim().to_owned();
                 }
-                return filtered[edit.highlight].clone();
+                // Past the matches is the "create" row: keep what was typed.
+                if let Some(c) = filtered.get(edit.highlight) {
+                    return c.clone();
+                }
             }
             edit.text.clone()
         };
@@ -161,7 +181,7 @@ pub fn show(ui: &mut Ui, edit: &mut CellEdit, choices: Option<&[String]>) -> Out
         } else if take(ui, Modifiers::NONE, Key::Enter) {
             outcome = Outcome::Commit(pick(edit), Move::Down);
         } else if choices.is_some() && take(ui, Modifiers::NONE, Key::ArrowDown) {
-            edit.highlight = (edit.highlight + 1).min(filtered.len().saturating_sub(1));
+            edit.highlight = (edit.highlight + 1).min(options.saturating_sub(1));
             edit.moved = true;
         } else if choices.is_some() && take(ui, Modifiers::NONE, Key::ArrowUp) {
             edit.highlight = edit.highlight.saturating_sub(1);
@@ -211,7 +231,7 @@ pub fn show(ui: &mut Ui, edit: &mut CellEdit, choices: Option<&[String]>) -> Out
 
     // Choice list under the cell.
     let mut clicked_choice = None;
-    if choices.is_some() && !filtered.is_empty() {
+    if options > 0 {
         let area = egui::Area::new(id.with("choices"))
             .order(egui::Order::Foreground)
             .fixed_pos(response.rect.left_bottom() + egui::vec2(0.0, 2.0))
@@ -229,6 +249,19 @@ pub fn show(ui: &mut Ui, edit: &mut CellEdit, choices: Option<&[String]>) -> Out
                                 }
                                 if r.clicked() {
                                     clicked_choice = Some(c.clone());
+                                }
+                            }
+                            if let Some(name) = &new {
+                                if !filtered.is_empty() {
+                                    ui.separator();
+                                }
+                                let selected = edit.highlight == filtered.len();
+                                let r = ui.selectable_label(selected, new_choice_label(name));
+                                if selected {
+                                    r.scroll_to_me(None);
+                                }
+                                if r.clicked() {
+                                    clicked_choice = Some(name.clone());
                                 }
                             }
                         });
@@ -321,6 +354,15 @@ mod tests {
         assert_eq!(parse_amount_keep_sign("12,50", 100), Some(1250));
         assert_eq!(parse_amount_keep_sign("-3", 100), Some(-300));
         assert_eq!(parse_amount_keep_sign("abc", 100), None);
+    }
+
+    #[test]
+    fn new_choice_only_for_unknown_names() {
+        let c = ["Huis & Tuin", "Café"];
+        assert_eq!(new_choice(c, " Huis "), Some("Huis".to_owned()));
+        assert_eq!(new_choice(c, "huis & tuin"), None);
+        assert_eq!(new_choice(c, "CAFÉ"), None);
+        assert_eq!(new_choice(c, "  "), None);
     }
 
     #[test]
