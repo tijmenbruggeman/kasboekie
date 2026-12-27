@@ -10,6 +10,7 @@ pub mod transactions;
 use chrono::{Datelike, NaiveDate};
 use egui::{Color32, RichText, Ui};
 
+use crate::app::App;
 use crate::model::{Category, Id, Period, YearMonth};
 use crate::money;
 
@@ -67,6 +68,13 @@ pub fn category_name(cats: &[Category], id: Option<Id>) -> String {
     }
 }
 
+/// What was chosen in a category dropdown.
+enum Picked {
+    Category(Option<Id>),
+    /// Create a category with this name.
+    New(String),
+}
+
 /// A category dropdown with a type-to-filter box. Returns the new value when
 /// the user picks something.
 pub fn category_picker(
@@ -76,6 +84,35 @@ pub fn category_picker(
     cats: &[Category],
     width: f32,
 ) -> Option<Option<Id>> {
+    match category_dropdown(ui, id_salt, current, cats, width, false)? {
+        Picked::Category(c) => Some(c),
+        Picked::New(_) => None,
+    }
+}
+
+/// Like [`category_picker`], and typing a name that doesn't exist yet offers
+/// to create that category.
+pub fn category_picker_or_new(
+    app: &mut App,
+    ui: &mut Ui,
+    id_salt: impl egui::AsIdSalt,
+    current: Option<Id>,
+    width: f32,
+) -> Option<Option<Id>> {
+    match category_dropdown(ui, id_salt, current, &app.cats, width, true)? {
+        Picked::Category(c) => Some(c),
+        Picked::New(name) => app.create_category(&name).map(Some),
+    }
+}
+
+fn category_dropdown(
+    ui: &mut Ui,
+    id_salt: impl egui::AsIdSalt,
+    current: Option<Id>,
+    cats: &[Category],
+    width: f32,
+    allow_new: bool,
+) -> Option<Picked> {
     let id = ui.make_persistent_id(id_salt);
     let filter_id = id.with("filter");
     let mut picked = None;
@@ -105,11 +142,14 @@ pub fn category_picker(
                 .iter()
                 .filter(|c| needle.is_empty() || c.name.to_lowercase().contains(&needle))
                 .collect();
-            if edit.lost_focus()
-                && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                && let Some(first) = matches.first()
-            {
-                picked = Some(Some(first.id));
+            let new = allow_new
+                .then(|| cells::new_choice(cats.iter().map(|c| c.name.as_str()), &filter))
+                .flatten();
+            if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                picked = match matches.first() {
+                    Some(first) => Some(Picked::Category(Some(first.id))),
+                    None => new.clone().map(Picked::New),
+                };
             }
             ui.separator();
             if needle.is_empty()
@@ -117,12 +157,24 @@ pub fn category_picker(
                     .selectable_label(current.is_none(), RichText::new("Uncategorized").italics())
                     .clicked()
             {
-                picked = Some(None);
+                picked = Some(Picked::Category(None));
             }
+            let any_match = !matches.is_empty();
             for c in matches {
                 let label = ui.selectable_label(current == Some(c.id), &c.name);
                 if label.clicked() {
-                    picked = Some(Some(c.id));
+                    picked = Some(Picked::Category(Some(c.id)));
+                }
+            }
+            if let Some(name) = new {
+                if any_match {
+                    ui.separator();
+                }
+                if ui
+                    .selectable_label(false, cells::new_choice_label(&name))
+                    .clicked()
+                {
+                    picked = Some(Picked::New(name));
                 }
             }
             ui.data_mut(|d| d.insert_temp(filter_id, filter));
@@ -135,7 +187,7 @@ pub fn category_picker(
         // Closed: forget any half-typed filter.
         ui.data_mut(|d| d.remove::<String>(filter_id));
     }
-    picked.filter(|p| *p != current)
+    picked.filter(|p| !matches!(p, Picked::Category(c) if *c == current))
 }
 
 /// ◀ label ▶ with Month / Year / All switch.

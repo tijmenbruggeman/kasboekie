@@ -8,7 +8,8 @@ use crate::model::{Id, NewTransaction, Period, Transaction, YearMonth};
 use crate::money;
 use crate::ui::cells::{self, COLS, CellEdit, Col, Move, Outcome};
 use crate::ui::{
-    WARN, amount_text, category_color, category_name, category_picker, date_picker, period_picker,
+    WARN, amount_text, category_color, category_name, category_picker_or_new, date_picker,
+    period_picker,
 };
 
 pub struct State {
@@ -385,15 +386,9 @@ fn commit_cell(app: &mut App, id: Id, col: Col, original: &str, value: String) -
             } else if let Some(c) = app.cats.iter().find(|c| c.name.eq_ignore_ascii_case(v)) {
                 Some(c.id)
             } else {
-                match app.db.ensure_category(v) {
-                    Ok(id) => {
-                        app.push(Action::Notify(format!("New category \"{v}\" created")));
-                        Some(id)
-                    }
-                    Err(e) => {
-                        app.push(Action::Error(format!("{e:#}")));
-                        return Vec::new();
-                    }
+                match app.create_category(v) {
+                    Some(id) => Some(id),
+                    None => return Vec::new(),
                 }
             };
             if category == tx.category_id {
@@ -787,7 +782,7 @@ fn editor_window(app: &mut App, ctx: &egui::Context) {
                 ui.end_row();
 
                 ui.label("Category");
-                if let Some(c) = category_picker(ui, "editor_cat", ed.category, &app.cats, 220.0) {
+                if let Some(c) = category_picker_or_new(app, ui, "editor_cat", ed.category, 220.0) {
                     ed.category = c;
                     ed.category_touched = true;
                 }
